@@ -1,5 +1,5 @@
 
-name: Build MotionX
+name: MotionX APK Builder
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    name: MotionX APK Builder
+    name: Build MotionX APK
     runs-on: ubuntu-latest
 
     steps:
@@ -26,31 +26,39 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Gradle 9.6
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6'
+
       - name: Extract MotionX.zip
         shell: bash
         run: |
-          set -e
-
           mkdir -p extracted
-
           unzip -oq MotionX.zip -d extracted
 
-          PROJECT_DIR=$(dirname "$(find extracted -type f -name settings.gradle.kts -print -quit)")
+          PROJECT_DIR=$(dirname "$(find extracted -name settings.gradle.kts -type f -print -quit)")
 
-          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "MotionX Gradle project not found!"
-            find extracted -maxdepth 4 -type f
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: settings.gradle.kts not found"
+            exit 1
+          fi
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "ERROR: App module not found"
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "MotionX project found: $PROJECT_DIR"
+      - name: Verify Project
+        run: |
+          echo "Project: $PROJECT_DIR"
+          gradle --version
+          ls -la "$PROJECT_DIR"
 
       - name: Build Debug APK
-        run: |
-          chmod +x "${PROJECT_DIR}/gradlew"
-          "${PROJECT_DIR}/gradlew" -p "${PROJECT_DIR}" assembleDebug
+        run: gradle -p "$PROJECT_DIR" assembleDebug
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
@@ -62,8 +70,7 @@ jobs:
 
       - name: Build Release APK
         if: github.event_name == 'workflow_dispatch'
-        run: |
-          "${PROJECT_DIR}/gradlew" -p "${PROJECT_DIR}" assembleRelease
+        run: gradle -p "$PROJECT_DIR" assembleRelease
 
       - name: Upload Release APK
         if: github.event_name == 'workflow_dispatch'
