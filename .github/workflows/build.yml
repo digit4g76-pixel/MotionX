@@ -1,5 +1,4 @@
-
-name: MotionX APK Builder
+name: Build MotionX
 
 on:
   workflow_dispatch:
@@ -17,66 +16,51 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle 9.6
+      - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.6'
+          gradle-version: '8.11.1'
 
-      - name: Extract MotionX.zip
+      - name: Extract and verify MotionX project
         shell: bash
         run: |
-          mkdir -p extracted
-          unzip -oq MotionX.zip -d extracted
+          set -euo pipefail
+          test -f MotionX.zip || { echo 'MotionX.zip was not found in the repository root.'; exit 1; }
+          mkdir -p motionx-source
+          unzip -oq MotionX.zip -d motionx-source
+          test -f motionx-source/settings.gradle.kts || { echo 'settings.gradle.kts was not found at the ZIP root.'; find motionx-source -maxdepth 4 -type f; exit 1; }
+          test -f motionx-source/app/build.gradle.kts || { echo 'app/build.gradle.kts was not found.'; exit 1; }
+          echo 'MotionX project files verified.'
 
-          PROJECT_DIR=$(dirname "$(find extracted -name settings.gradle.kts -type f -print -quit)")
+      - name: Build debug APK
+        run: gradle -p motionx-source --no-daemon --stacktrace assembleDebug
 
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: settings.gradle.kts not found"
-            exit 1
-          fi
-
-          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "ERROR: App module not found"
-            exit 1
-          fi
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-      - name: Verify Project
-        run: |
-          echo "Project: $PROJECT_DIR"
-          gradle --version
-          ls -la "$PROJECT_DIR"
-
-      - name: Build Debug APK
-        run: gradle -p "$PROJECT_DIR" assembleDebug
-
-      - name: Upload Debug APK
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: MotionX-Android-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          name: MotionX-debug-APK
+          path: motionx-source/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 
-      - name: Build Release APK
+      - name: Build release APK (manual runs only)
         if: github.event_name == 'workflow_dispatch'
-        run: gradle -p "$PROJECT_DIR" assembleRelease
+        run: gradle -p motionx-source --no-daemon --stacktrace assembleRelease
 
-      - name: Upload Release APK
+      - name: Upload release APK (manual runs only)
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: MotionX-Release-Unsigned
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
+          name: MotionX-release-unsigned
+          path: motionx-source/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
